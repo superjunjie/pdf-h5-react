@@ -67,6 +67,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "pdfjs-dist": "6.5.438",
+    "puppeteer-core": "^25.19.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^5.9.3",

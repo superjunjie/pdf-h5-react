@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import { LoadingIndicator } from './LoadingIndicator';
 import { loadPdf, type PdfSource } from './pdfjs';
 import {
   anchoredScroll,
@@ -41,6 +42,9 @@ export interface PdfViewerProps {
   zoomable?: boolean;
   /** 双击放大到的倍率，默认 2 */
   doubleTapZoom?: number;
+  /** 是否在左上角显示「当前页 / 总页数」徽标，默认 true */
+  showPageIndicator?: boolean;
+  /** 作用于外层容器（内部是滚动容器与悬浮徽标） */
   className?: string;
   style?: React.CSSProperties;
   onLoad?: (doc: PDFDocumentProxy, total: number) => void;
@@ -109,6 +113,7 @@ export function PdfViewer({
   maxCanvasDimension = 8192,
   zoomable = true,
   doubleTapZoom = 2,
+  showPageIndicator = true,
   className,
   style,
   onLoad,
@@ -191,27 +196,39 @@ export function PdfViewer({
         if (cancelled) return;
         handlersRef.current.onLoad?.(loaded, loaded.numPages);
 
-        // 逐页取尺寸：限制并发，避免大文档一次性打出几百个请求
-        const measured: PageSize[] = new Array(loaded.numPages);
-        let cursor = 0;
+        // 先测量首页并立即发布布局，其余页暂用首页尺寸占位：
+        // 首屏不必等整本测量完（300 页文档能快数百毫秒）。
+        const count = loaded.numPages;
+        const firstPage = await loaded.getPage(1);
+        if (cancelled) return;
+        const firstViewport = firstPage.getViewport({ scale: 1 });
+        const firstSize: PageSize = { width: firstViewport.width, height: firstViewport.height };
+        const measured: PageSize[] = Array.from({ length: count }, () => ({ ...firstSize }));
+
+        setDoc(loaded);
+        setSizes(measured.slice());
+        setLoading(false);
+
+        // 再补齐其余页的真实尺寸：限制并发，避免大文档一次性打出几百个请求
+        let cursor = 1;
         const worker = async (): Promise<void> => {
           while (!cancelled) {
             const index = cursor;
             cursor += 1;
-            if (index >= loaded.numPages) return;
+            if (index >= count) return;
             const page = await loaded.getPage(index + 1);
             const viewport = page.getViewport({ scale: 1 });
             measured[index] = { width: viewport.width, height: viewport.height };
           }
         };
         await Promise.all(
-          Array.from({ length: Math.min(MEASURE_CONCURRENCY, loaded.numPages) }, () => worker()),
+          Array.from({ length: Math.min(MEASURE_CONCURRENCY, Math.max(1, count - 1)) }, () => worker()),
         );
 
         if (cancelled) return;
-        setDoc(loaded);
-        setSizes(measured);
-        setLoading(false);
+        // 全部页面同尺寸（绝大多数文档）时跳过更新，避免无谓的整表重排
+        const mixed = measured.some((s) => s.width !== firstSize.width || s.height !== firstSize.height);
+        if (mixed) setSizes(measured.slice());
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -329,13 +346,20 @@ export function PdfViewer({
       (entries) => {
         setVisiblePages((prev) => {
           const next = new Set(prev);
+          let changed = false;
           for (const entry of entries) {
             const pageNumber = Number((entry.target as HTMLElement).dataset.page);
             if (!pageNumber) continue;
-            if (entry.isIntersecting) next.add(pageNumber);
-            else next.delete(pageNumber);
+            if (entry.isIntersecting) {
+              if (!next.has(pageNumber)) {
+                next.add(pageNumber);
+                changed = true;
+              }
+            } else if (next.delete(pageNumber)) {
+              changed = true;
+            }
           }
-          return next;
+          return changed ? next : prev;
         });
       },
       {
@@ -367,45 +391,64 @@ export function PdfViewer({
   }, [currentPage, total]);
 
   if (error) {
-    if (renderError) return <>{renderError(error)}</>;
     return (
-      <div className="pdfv-status pdfv-status-error">
-        <p>PDF 加载失败</p>
-        <p className="pdfv-detail">{error.message}</p>
+      <div className={`pdfv-shell ${className ?? ''}`} style={style}>
+        {renderError ? (
+          renderError(error)
+        ) : (
+          <div className="pdfv-status pdfv-status-error">
+            <p>PDF 加载失败</p>
+            <p className="pdfv-detail">{error.message}</p>
+          </div>
+        )}
       </div>
     );
   }
 
   if (loading || !doc) {
-    if (renderLoading) return <>{renderLoading()}</>;
-    return <div className="pdfv-status">加载中…</div>;
+    return (
+      <div className={`pdfv-shell ${className ?? ''}`} style={style}>
+        {renderLoading ? renderLoading() : <LoadingIndicator />}
+      </div>
+    );
   }
 
   // 容器宽度尚未测量时先只渲染容器，避免用 0 宽度算出一堆 1px 页面
   const measured = containerWidth > 0;
 
   return (
-    <div
-      ref={setScrollNode}
-      className={`pdfv-root ${className ?? ''}`}
-      // 放大后需要横向滚动才能看到页面两侧
-      style={{ ...style, overflowX: zoom > 1 ? 'auto' : 'hidden' }}
-      data-zoom={zoom > 1 ? String(zoom) : undefined}
-    >
-      {measured ? (
-        <div className="pdfv-content" style={{ width: layoutWidth, height: layout.contentHeight }}>
-          {layout.boxes.map((box) => (
-            <PageView
-              key={box.pageNumber}
-              doc={doc}
-              box={box}
-              active={visiblePages.has(box.pageNumber)}
-              maxPixelRatio={maxPixelRatio}
-              maxCanvasPixels={maxCanvasPixels}
-              maxCanvasDimension={maxCanvasDimension}
-              cache={cacheRef.current}
-            />
-          ))}
+    <div className={`pdfv-shell ${className ?? ''}`} style={style}>
+      <div
+        ref={setScrollNode}
+        className="pdfv-root"
+        // 放大后需要横向滚动才能看到页面两侧
+        style={{ overflowX: zoom > 1 ? 'auto' : 'hidden' }}
+        data-zoom={zoom > 1 ? String(zoom) : undefined}
+      >
+        {measured ? (
+          <div className="pdfv-content" style={{ width: layoutWidth, height: layout.contentHeight }}>
+            {layout.boxes.map((box) => (
+              <PageView
+                key={box.pageNumber}
+                doc={doc}
+                box={box}
+                active={visiblePages.has(box.pageNumber)}
+                maxPixelRatio={maxPixelRatio}
+                maxCanvasPixels={maxCanvasPixels}
+                maxCanvasDimension={maxCanvasDimension}
+                cache={cacheRef.current}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+      {showPageIndicator && total > 0 ? (
+        <div className="pdfv-indicator" aria-label={`第 ${currentPage} 页，共 ${total} 页`}>
+          <span key={currentPage} className="pdfv-indicator-current">
+            {currentPage}
+          </span>
+          <span className="pdfv-indicator-sep">/</span>
+          <span className="pdfv-indicator-total">{total}</span>
         </div>
       ) : null}
     </div>
@@ -423,14 +466,15 @@ interface PageViewProps {
 }
 
 /**
- * 单页。
+ * 单页。memo 化：滚动引起 visiblePages / currentPage 变化时，
+ * 只有 active 真正翻转的那几页会重渲染，其余几百页直接跳过。
  *
  * 画布尺寸的三个量必须分清（详见 layout.ts）：
  *   ratio         = 画布像素 / CSS 像素
  *   viewportScale = 画布像素 / PDF 单位 = displayScale × ratio
  * 把 ratio 直接传给 getViewport 会让渲染内容比画布大，右侧被切掉（文字截断）。
  */
-function PageView({ doc, box, active, maxPixelRatio, maxCanvasPixels, maxCanvasDimension, cache }: PageViewProps) {
+const PageView = memo(function PageView({ doc, box, active, maxPixelRatio, maxCanvasPixels, maxCanvasDimension, cache }: PageViewProps) {
   const holderRef = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -513,7 +557,7 @@ function PageView({ doc, box, active, maxPixelRatio, maxCanvasPixels, maxCanvasD
       {failed ? <div className="pdfv-page-error">第 {box.pageNumber} 页渲染失败</div> : null}
     </div>
   );
-}
+});
 
 /** canvas 元素只能有一个父节点，挂载前先清空容器 */
 function mount(holder: HTMLElement, canvas: HTMLCanvasElement): void {

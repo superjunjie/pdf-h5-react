@@ -1,4 +1,11 @@
-/* 极简 PDF 阅读器样式：只有滚动容器、页面定位与状态提示 */
+/* 极简 PDF 阅读器样式：外壳、滚动容器、页面定位、加载动效与页码徽标 */
+
+.pdfv-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
 
 .pdfv-root {
   position: relative;
@@ -8,7 +15,35 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  /* 布局高度是算出来的（随宽度/测量变化），锚定补偿反而会造成滚动跳变 */
+  overflow-anchor: none;
   background: #f2f3f5;
+  scrollbar-width: thin;
+  scrollbar-color: #c2c9d6 transparent;
+}
+
+.pdfv-root::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.pdfv-root::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pdfv-root::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background-clip: content-box;
+  background-color: #c2c9d6;
+}
+
+.pdfv-root::-webkit-scrollbar-thumb:hover {
+  background-color: #9aa6bc;
+}
+
+.pdfv-root::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 .pdfv-content {
@@ -74,10 +109,141 @@
   word-break: break-word;
 }
 
+/* ---------------- 加载动效：被扫描的 PDF 纸页 ---------------- */
+
+.pdfv-loading {
+  gap: 14px;
+}
+
+.pdfv-loader {
+  overflow: visible;
+}
+
+.pdfv-loader-sheet {
+  animation: pdfv-float 2.6s ease-in-out infinite;
+}
+
+.pdfv-loader-shadow {
+  fill: rgb(51 112 255 / 12%);
+  animation: pdfv-shadow 2.6s ease-in-out infinite;
+  transform-origin: 48px 108px;
+}
+
+.pdfv-loader-paper {
+  fill: #fff;
+  stroke: #3370ff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.pdfv-loader-fold {
+  fill: #d6e4ff;
+  stroke: #3370ff;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.pdfv-loader-line {
+  fill: #b9cdf5;
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: pdfv-line 2.4s ease-in-out infinite;
+}
+
+.pdfv-loader-line-2 { animation-delay: 0.15s; }
+.pdfv-loader-line-3 { animation-delay: 0.3s; }
+.pdfv-loader-line-4 { animation-delay: 0.45s; }
+.pdfv-loader-line-5 { animation-delay: 0.6s; }
+
+.pdfv-loader-beam {
+  animation: pdfv-scan 1.8s ease-in-out infinite;
+}
+
+@keyframes pdfv-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes pdfv-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 1; }
+  50% { transform: scaleX(0.82); opacity: 0.6; }
+}
+
+@keyframes pdfv-line {
+  0%, 100% { transform: scaleX(0.35); opacity: 0.5; }
+  40%, 70% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes pdfv-scan {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(140px); }
+}
+
+/* ---------------- 左上角页码徽标 ---------------- */
+
+.pdfv-indicator {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  /* 徽标下方可能是白色纸面也可能是深色底，深色底 + 白字在两种情况下都可读，
+     因此不随 prefers-color-scheme 切换背景 */
+  background: rgb(23 26 33 / 78%);
+  color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.pdfv-indicator-current {
+  display: inline-block;
+  min-width: 1ch;
+  text-align: center;
+  animation: pdfv-pop 0.25s ease;
+}
+
+.pdfv-indicator-sep {
+  color: rgb(255 255 255 / 45%);
+  font-weight: 400;
+}
+
+.pdfv-indicator-total {
+  color: rgb(255 255 255 / 72%);
+  font-weight: 500;
+}
+
+@keyframes pdfv-pop {
+  0% { transform: translateY(4px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+
+/* ---------------- 深色模式 ---------------- */
+
 @media (prefers-color-scheme: dark) {
   .pdfv-root,
   .pdfv-status {
     background: #14161a;
+  }
+  .pdfv-root {
+    scrollbar-color: #3a4150 transparent;
+  }
+  .pdfv-root::-webkit-scrollbar-thumb {
+    background-color: #3a4150;
+  }
+  .pdfv-root::-webkit-scrollbar-thumb:hover {
+    background-color: #4d5668;
   }
   .pdfv-page,
   .pdfv-canvas {
@@ -85,5 +251,34 @@
   }
   .pdfv-status {
     color: #9aa0a6;
+  }
+  .pdfv-loader-paper {
+    fill: #1e2126;
+    stroke: #4d8bff;
+  }
+  .pdfv-loader-fold {
+    fill: #24344f;
+    stroke: #4d8bff;
+  }
+  .pdfv-loader-line {
+    fill: #3d5a8f;
+  }
+  .pdfv-loader-shadow {
+    fill: rgb(77 139 255 / 16%);
+  }
+}
+
+/* ---------------- 减少动态效果 ---------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .pdfv-loader-sheet,
+  .pdfv-loader-shadow,
+  .pdfv-loader-line,
+  .pdfv-loader-beam,
+  .pdfv-indicator-current {
+    animation: none;
+  }
+  .pdfv-loader-beam {
+    transform: translateY(60px);
   }
 }

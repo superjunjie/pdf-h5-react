@@ -5,11 +5,12 @@
 只做一件事：把 PDF 加载出来、逐页渲染成 canvas、竖向连续滚动、按容器宽度适配。
 
 ```
-加载 → 分页渲染 → 竖向滚动 → 按宽度适配 → 按需渲染可见页 → 双击放大
+加载（SVG 动效 + 进度）→ 分页渲染 → 竖向滚动 → 按宽度适配 → 按需渲染可见页 → 双击放大
 ```
 
-- 库产物 **10 KB**（gzip 约 3.3 KB），样式 **1.1 KB**
-- 源码约 **700 行**，无状态管理、无事件系统、无 UI 控件
+- 内置 **SVG 加载动效**（扫描纸页）与左上角 **页码 / 总页数** 徽标
+- 库产物 **16 KB**（gzip 约 5.6 KB），样式 **4.9 KB**（gzip 约 1.5 KB）
+- 源码约 **800 行**，无状态管理、无事件系统
 - `pdfjs-dist` 作为 peerDependency，不打包进来
 
 ---
@@ -79,12 +80,13 @@ configurePdfjs({
 | `maxCanvasDimension` | `number` | `8192` | 单页画布单边上限 |
 | `zoomable` | `boolean` | `true` | 是否允许双击放大 |
 | `doubleTapZoom` | `number` | `2` | 双击放大到的倍率 |
-| `className` / `style` | — | — | 作用于滚动容器 |
+| `showPageIndicator` | `boolean` | `true` | 左上角悬浮「当前页 / 总页数」徽标，随滚动实时更新 |
+| `className` / `style` | — | — | 作用于外层容器（内部是滚动容器与悬浮徽标） |
 | `onLoad` | `(doc, total) => void` | — | 文档加载完成 |
 | `onProgress` | `(loaded, total) => void` | — | 加载进度 |
 | `onPageChange` | `(page, total) => void` | — | 当前阅读页变化（1 基） |
 | `onError` | `(error) => void` | — | 加载失败 |
-| `renderLoading` | `() => ReactNode` | — | 自定义加载态 |
+| `renderLoading` | `() => ReactNode` | — | 自定义加载态（默认内置 SVG 扫描动效） |
 | `renderError` | `(error) => ReactNode` | — | 自定义错误态 |
 
 ### 导出的工具函数
@@ -116,6 +118,19 @@ import {
 ---
 
 ## 设计说明
+
+### 加载动效与页码徽标
+
+加载态是一张被「扫描」的 SVG 纸页：文字行逐条浮现、蓝色光束自上而下扫过，
+无文字与进度条，纯 SVG + CSS 实现，遵循 `prefers-reduced-motion` 与深色模式，可用 `renderLoading` 整体替换。
+
+文档就绪后左上角出现「当前页 / 总页数」毛玻璃徽标，随滚动实时更新（换页数字有轻微弹跳动效），
+`pointer-events: none` 不拦截双击缩放，`showPageIndicator={false}` 可关闭。
+
+### 首屏提前渲染
+
+首页尺寸测量完成后立即发布布局开始渲染，其余页暂用首页尺寸占位，
+后台继续并发测量、确有混排尺寸时才更新布局 —— 大文档首屏不必等整本测量完。
 
 ### 双击放大
 
@@ -163,7 +178,7 @@ import {
 npm i
 npm run assets     # 首次：准备 pdf.js 运行时资源（demo 用）
 npm run dev        # http://127.0.0.1:5273
-npm test           # 18 项单元测试
+npm test           # 23 项单元测试
 npm run build      # 构建库产物
 ```
 
